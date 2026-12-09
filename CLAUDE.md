@@ -14,7 +14,7 @@ Two entry points: a CLI (`apitest.py`) and a PyQt6 GUI (`gui.py`).
 
 ---
 
-## Repository state (as of 2026-05-07)
+## Repository state (as of 2026-12-09)
 
 Git is initialized. Remote is `https://github.com/Tamalero/blueskyDownload.git`, branch `main`.
 Latest commit: see `git log`. History was rewritten on 2026-12-09:
@@ -206,7 +206,7 @@ to `sys.stdout.isatty()` without a None guard will crash with `AttributeError`. 
 When making a new release:
 1. Commit and push code changes to `main`
 2. `gh release create vX.Y.Z --title "..." --notes "..."`
-3. GitHub Actions builds **both** the Windows exe and the self-contained Linux AppImage (+ zsync) automatically and attaches them within ~10 minutes
+3. GitHub Actions builds **both** the Windows zip (+ `.sha256`) and the self-contained Linux AppImage (+ zsync) automatically and attaches them within ~10 minutes
 
 No local AppImage rebuild needed for releases — CI handles everything.
 
@@ -482,7 +482,7 @@ never called with the login identifier.
 ## Known limitations
 
 - No cross-run deduplication beyond checking if the output filename already exists on disk.
-- `yt-dlp` used as Python API — must be installed as a Python package (`yt-dlp` via pacman on Linux); bundled in the Windows exe.
+- `yt-dlp` used as Python API — must be installed as a Python package (`yt-dlp` via pacman on Linux); bundled in the Windows zip and the AppImage.
 - Video downloads show an indeterminate progress bar (yt-dlp gives no byte-level callback).
 - Distributable AppImage (CI-built) is self-contained — no system Python or pacman deps needed. The local dev AppDir is still thin and requires pacman packages.
 - Windows build is not code-signed: SmartScreen may show "Windows protected your PC" (More info → Run anyway).
