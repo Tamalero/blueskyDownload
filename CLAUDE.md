@@ -10,19 +10,20 @@ Two entry points: a CLI (`apitest.py`) and a PyQt6 GUI (`gui.py`).
 - **Python:** system Python 3 (no virtualenv — all deps via pacman)  
 - **XDG config:** `~/.config/blueskydownload/config.ini`  
 - **Default output:** `~/Pictures/BlueSkyDownload`
-- **Latest release:** v1.4.0 — https://github.com/Tamalero/blueskyDownload/releases/tag/v1.4.0
+- **Latest release:** v1.4.1 — https://github.com/Tamalero/blueskyDownload/releases/tag/v1.4.1
 
 ---
 
 ## Repository state (as of 2026-05-07)
 
 Git is initialized. Remote is `https://github.com/Tamalero/blueskyDownload.git`, branch `main`.
-Latest commit: `d280684` — "Fix Windows login bug and add in-app update checker (v1.4.0)"
+Latest commit: see `git log`. History was rewritten on 2026-12-09:
+all SHAs from before that date changed (tags v1.1.0–v1.4.0 were moved to the rewritten commits).
 
 Committed files:
 
 ```
-.github/workflows/build-windows.yml  ← CI: builds BlueSkyDownloader.exe on Windows runner
+.github/workflows/build-windows.yml  ← CI: builds the Windows zip + Linux AppImage
 .gitignore
 CLAUDE.md
 README.md
@@ -125,27 +126,38 @@ The AppImage's embedded update URL resolves to the latest release on GitHub.
 ## CI builds
 
 The workflow file is `.github/workflows/build-windows.yml` (renamed to "Build Releases" in title).
-Both jobs run in parallel on every published release or `workflow_dispatch`.
+Both jobs run in parallel on every published release, or on `workflow_dispatch` with a tag.
 
 ### Triggers
 
 | Event | Behaviour |
 |---|---|
 | New release published | Both jobs build and attach assets automatically |
-| `workflow_dispatch` | Manual trigger; requires `tag_name` input (e.g. `v1.4.0`) |
+| `workflow_dispatch` + `tag_name` | Rebuilds both and attaches them to that existing release |
+| `workflow_dispatch`, no `tag_name` | **Test build**: Windows only, zip kept as a 7-day workflow artifact, nothing released |
 
-Manual trigger command:
 ```bash
-gh workflow run "Build Releases" --repo Tamalero/blueskyDownload --ref main -f tag_name=vX.Y.Z
+gh workflow run "Build Releases" --repo Tamalero/blueskyDownload --ref main                     # test build
+gh workflow run "Build Releases" --repo Tamalero/blueskyDownload --ref main -f tag_name=vX.Y.Z  # re-attach
+gh run download <run-id> -R Tamalero/blueskyDownload -n BlueSkyDownloader-win64                 # fetch test zip
 ```
 
-### Windows build (`build-windows` job, `windows-latest`)
+### Windows build (`build-windows` job, `windows-latest`) — a zip since v1.4.1
 
 1. Installs Python 3.12 + `pyinstaller pyqt6 requests tqdm pillow cryptography yt-dlp`
-2. Downloads `ffmpeg.exe` + `ffprobe.exe` from BtbN static builds (latest win64-gpl)
+2. Downloads BtbN's **gpl-shared** FFmpeg (latest win64): `ffmpeg.exe` + `ffprobe.exe` + their DLLs → `ffbin/`
 3. Converts `blueskydownload.png` → `blueskydownload.ico` (multi-res: 16/32/48/256 px) via Pillow
-4. Runs PyInstaller `--onefile --windowed --collect-all PyQt6 --collect-all yt_dlp --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;."`
-5. Uploads `dist/BlueSkyDownloader.exe` to the release
+4. Runs PyInstaller `--onedir --windowed --collect-all yt_dlp --add-binary "ffbin;."` (**no** `--collect-all PyQt6`)
+5. Smoke check: exe, `ffmpeg.exe`, `ffprobe.exe` and `qwindows.dll` present; ffmpeg/ffprobe run
+6. Zips `dist/BlueSkyDownloader/` → `BlueSkyDownloader-win64.zip` + `.sha256`; size/hash in the job summary
+7. Uploads both as a workflow artifact, and to the release when there is a tag
+
+**Why not `--onefile` (issue #6):** a one-file exe unpacks its whole bundle into a NEW `%TEMP%\_MEI…`
+folder on EVERY launch and deletes it on exit; nothing is reused. v1.4.0 unpacked 653 MiB / 4,797 files
+each time, antivirus scanned them, and the app showed no window for a minute or more.
+Measured 2026-12-09 under Wine (no antivirus, so best case): app start ≈11 s (v1.4.0) vs ≈4.7 s (v1.4.1),
+after subtracting Wine's own ≈4 s. Size: 245.7 MiB exe → 128.9 MiB zip (308.8 MiB / 1,297 files unpacked).
+`--collect-all PyQt6` alone had added ~2,600 unused files (QML, Quick, Designer, Pdf, Multimedia, translations).
 
 ### Linux AppImage build (`build-linux` job, `ubuntu-latest`)
 
@@ -156,19 +168,18 @@ gh workflow run "Build Releases" --repo Tamalero/blueskyDownload --ref main -f t
 5. Downloads `appimagetool` and runs it with `--appimage-extract-and-run` and `-u` (auto-generates zsync)
 6. Uploads `BlueSkyDownloader-x86_64.AppImage` + `.zsync` to the release
 
-### PyInstaller flags (both platforms)
+### PyInstaller flags
 
-| Flag | Reason |
-|---|---|
-| `--onefile` | Single portable binary — no install needed |
-| `--windowed` | No console window on launch |
-| `--collect-all PyQt6` | Bundles all Qt plugins (Windows: `qwindows.dll`; Linux: `xcb`, `wayland`) |
-| `--collect-all yt_dlp` | Bundles all yt-dlp extractor/downloader modules (uses dynamic imports) |
-| `--add-binary "ffmpeg[.exe]:."` | Static ffmpeg in bundle root (`sys._MEIPASS`) |
-| `--add-binary "ffprobe[.exe]:."` | Static ffprobe in bundle root |
+| Flag | Windows | Linux | Reason |
+|---|---|---|---|
+| `--onedir` / `--onefile` | `--onedir` | `--onefile` | See "Why not `--onefile`" above; the AppImage is unchanged |
+| `--windowed` | ✓ | ✓ | No console window on launch |
+| `--collect-all PyQt6` | **no** | ✓ | Windows doesn't need it; Linux left as is (untested without it on Wayland/X11) |
+| `--collect-all yt_dlp` | ✓ | ✓ | yt-dlp loads extractors/downloaders by dynamic import |
+| ffmpeg/ffprobe | `--add-binary "ffbin;."` (shared build + DLLs) | `--add-binary "ffmpeg:."` + `"ffprobe:."` (static) | Land in `sys._MEIPASS` |
 
-`--onefile` extracts to a persistent temp folder on first launch; subsequent launches reuse it.
-`_download_video` detects `sys.frozen` and sets `yt_dlp`'s `ffmpeg_location` to `sys._MEIPASS`.
+`_download_video` detects `sys.frozen` and sets `yt_dlp`'s `ffmpeg_location` to `sys._MEIPASS`
+(Windows: the `_internal` folder next to the exe; AppImage: the one-file unpack dir).
 
 **Windows-specific note:** PyInstaller `--windowed` sets `sys.stdout = None` (no console). Any call
 to `sys.stdout.isatty()` without a None guard will crash with `AttributeError`. All tqdm calls in
@@ -185,6 +196,7 @@ to `sys.stdout.isatty()` without a None guard will crash with `AttributeError`. 
 
 | Tag | Assets |
 |---|---|
+| `v1.4.1` | `BlueSkyDownloader-win64.zip` + `.sha256`, `BlueSkyDownloader-x86_64.AppImage`, `BlueSkyDownloader-x86_64.AppImage.zsync`, source zip/tar.gz |
 | `v1.4.0` | `BlueSkyDownloader.exe`, `BlueSkyDownloader-x86_64.AppImage`, `BlueSkyDownloader-x86_64.AppImage.zsync`, source zip/tar.gz |
 | `v1.3.0` | `BlueSkyDownloader.exe`, `BlueSkyDownloader-x86_64.AppImage`, `BlueSkyDownloader-x86_64.AppImage.zsync`, source zip/tar.gz |
 | `v1.2.0` | `BlueSkyDownloader.exe`, `BlueSkyDownloader-x86_64.AppImage`, `BlueSkyDownloader-x86_64.AppImage.zsync`, source zip/tar.gz |
@@ -238,7 +250,7 @@ All functions are importable (no module-level side effects). `__main__` block ha
 
 | Symbol | Purpose |
 |---|---|
-| `VERSION` | Current version string (`"1.4.0"`) |
+| `VERSION` | Current version string (`"1.4.1"`) |
 | `GITHUB_REPO` | `"Tamalero/blueskyDownload"` — used by update checker and asset URL construction |
 | `_RELEASES_API` | GitHub Releases API URL for the repo |
 | `CONFIG_FILE` | `Path` to `~/.config/blueskydownload/config.ini` |
@@ -268,7 +280,7 @@ All functions are importable (no module-level side effects). `__main__` block ha
 
 Calls `_RELEASES_API` with an 8-second timeout. Compares `tag_name` to `VERSION` using `_ver_tuple`
 (numeric tuple comparison — handles `1.10.0 > 1.9.0` correctly, unlike string comparison).
-Returns the direct asset URL for the platform-appropriate binary (`.exe` on Windows,
+Returns the direct asset URL for the platform-appropriate binary (`-win64.zip` on Windows since v1.4.1 — `.exe` before,
 `-x86_64.AppImage` on Linux); falls back to the releases page URL if no matching asset is found.
 All network/parse errors are swallowed — returns `None` silently.
 
@@ -473,7 +485,7 @@ never called with the login identifier.
 - `yt-dlp` used as Python API — must be installed as a Python package (`yt-dlp` via pacman on Linux); bundled in the Windows exe.
 - Video downloads show an indeterminate progress bar (yt-dlp gives no byte-level callback).
 - Distributable AppImage (CI-built) is self-contained — no system Python or pacman deps needed. The local dev AppDir is still thin and requires pacman packages.
-- Windows exe first launch may take several seconds (PyInstaller --onefile extraction to temp dir).
+- Windows build is not code-signed: SmartScreen may show "Windows protected your PC" (More info → Run anyway).
 - `DAYS_BACK` filtering is not implemented — all paginated results are downloaded regardless of date.
 - The in-app update checker only opens the browser to the download URL — it does not auto-install.
   On Linux, `AppImageUpdate` (separate tool) handles delta updates; the in-app checker is primarily

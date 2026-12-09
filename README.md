@@ -28,7 +28,7 @@ Available as a **GUI app**, a **CLI tool**, and a portable **AppImage** for Arch
 ## Requirements
 
 ### Windows
-Download `BlueSkyDownloader.exe` from [Releases](https://github.com/Tamalero/blueskyDownload/releases) — no Python, yt-dlp, or ffmpeg needed. Everything is bundled.
+Download `BlueSkyDownloader-win64.zip` from [Releases](https://github.com/Tamalero/blueskyDownload/releases) — no Python, yt-dlp, or ffmpeg needed. Everything is bundled.
 
 ### Linux
 Download the AppImage from [Releases](https://github.com/Tamalero/blueskyDownload/releases) — Python, yt-dlp, and ffmpeg are all bundled. No system packages required.
@@ -110,11 +110,26 @@ python apitest.py --help
 | `--handle` | your handle | from config |
 | `--password` | your app password | from config |
 
-### Windows Executable
+### Windows
 
-Download `BlueSkyDownloader.exe` from [Releases](https://github.com/Tamalero/blueskyDownload/releases) and double-click to run. No installation required — yt-dlp and ffmpeg are bundled inside the executable.
+1. Download `BlueSkyDownloader-win64.zip` from [Releases](https://github.com/Tamalero/blueskyDownload/releases).
+2. Right-click → **Extract All…** to any folder you like.
+3. Open the extracted `BlueSkyDownloader` folder and run `BlueSkyDownloader.exe`.
 
-> First launch may take a few seconds while the app unpacks itself.
+No installation required — Python, yt-dlp and ffmpeg are inside the folder. Keep the `_internal`
+folder next to `BlueSkyDownloader.exe`; the app needs it.
+
+> **"Windows protected your PC"?** The app isn't code-signed, so SmartScreen may warn on first
+> run. Click **More info → Run anyway**.
+
+To check your download, compare its hash with the `.sha256` file attached to the release:
+
+```powershell
+Get-FileHash .\BlueSkyDownloader-win64.zip -Algorithm SHA256
+```
+
+> Up to v1.4.0 the Windows version was a single `BlueSkyDownloader.exe`. It unpacked itself
+> (~650 MB) on every start, so it could take a minute or more before a window appeared.
 
 ### AppImage (Arch/CachyOS)
 
@@ -173,6 +188,19 @@ Videos are downloaded via `yt-dlp` using the HLS playlist URL exposed by the API
 ---
 
 ## Changelog
+
+### v1.4.1
+- **Windows: much faster start.** Now a zip with an app folder instead of a single `.exe`, which
+  unpacked ~650 MB on every launch and could look like it never started
+  ([#6](https://github.com/Tamalero/blueskyDownload/issues/6))
+- Windows download is about half the size (≈129 MB, was ≈246 MB): unused Qt parts removed, and
+  ffmpeg/ffprobe now share one set of libraries
+- SHA-256 checksum attached to each release
+- In-app update check points Windows users at the new zip
+
+### v1.4.0
+- Fixed a Windows login bug
+- In-app update checker (Help → Check for Updates…, and a check at startup)
 
 ### v1.3.0
 - Windows exe and Linux AppImage are now **fully self-contained** — Python, yt-dlp, and ffmpeg are all bundled; no separate installs required
