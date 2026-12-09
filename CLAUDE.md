@@ -188,7 +188,7 @@ to `sys.stdout.isatty()` without a None guard will crash with `AttributeError`. 
 ### yt-dlp integration
 
 `_download_video` uses the `yt_dlp` Python API (no subprocess). On Linux (local/AppImage local dev),
-`yt-dlp` must be installed via pacman. In the distributable AppImage and Windows exe, it is bundled.
+`yt-dlp` must be installed via pacman. In the distributable AppImage and Windows zip, it is bundled.
 
 ---
 
