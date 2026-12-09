@@ -483,9 +483,6 @@ never called with the login identifier.
 
 ## Security notes
 
-The following obsolete files on disk (never committed) contain hardcoded credentials from before
-the XDG config pattern was adopted. Both app passwords should be revoked in Bluesky settings:
-- `apitest_backup.py`, `apitest_backup2.py`, `downloadlikes.py` — contain `<redacted>`
-- `downloadlikes.py` — also contains `<redacted>`
-
-All committed/tracked code is clean — no credentials in git history or any tracked file.
+Credentials live only in `~/.config/blueskydownload/config.ini` (app password Fernet-encrypted,
+key in `secret.key`, mode 600). Never put a handle, password, app password or token in any
+tracked file, **including this one**. Describe a credential problem without quoting its value.
