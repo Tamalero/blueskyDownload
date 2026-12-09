@@ -9,6 +9,11 @@ on:
         description: 'Release tag to attach assets to (e.g. v1.4.1). Leave empty for a test build (Windows only, uploaded as a workflow artifact).'
         required: false
         default: ''
+      platforms:
+        description: 'Which builds to run (release events always build both)'
+        type: choice
+        options: [both, windows, linux]
+        default: both
 
 permissions:
   contents: write
@@ -20,6 +25,7 @@ jobs:
   # ~650 MB into %TEMP% on EVERY launch, which antivirus then scanned, so the app
   # looked dead for a minute or more (issue #6).
   build-windows:
+    if: github.event_name == 'release' || github.event.inputs.platforms != 'linux'
     runs-on: windows-latest
 
     steps:
@@ -119,8 +125,10 @@ jobs:
 
   # ── Linux AppImage ────────────────────────────────────────────────────────────
   build-linux:
-    # Skipped on a test build (manual run without a tag).
-    if: github.event_name == 'release' || github.event.inputs.tag_name != ''
+    # Skipped on a test build (manual run without a tag) or when only Windows is asked for.
+    if: >-
+      github.event_name == 'release' ||
+      (github.event.inputs.tag_name != '' && github.event.inputs.platforms != 'windows')
     runs-on: ubuntu-latest
 
     steps:
@@ -133,7 +141,11 @@ jobs:
           python-version: '3.12'
 
       - name: Install system Qt dependencies
-        run: sudo apt-get install -y libglib2.0-0 libgl1 libegl1 libfontconfig1 libdbus-1-3
+        # apt-get update first: the runner image's package index can be stale, and
+        # a 404 on one .deb failed the v1.4.1 release build.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglib2.0-0 libgl1 libegl1 libfontconfig1 libdbus-1-3
 
       - name: Install build dependencies
         run: pip install pyinstaller pyqt6 requests tqdm cryptography yt-dlp
