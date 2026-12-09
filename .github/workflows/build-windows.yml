@@ -6,8 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag to attach assets to (e.g. v1.3.0)'
-        required: true
+        description: 'Release tag to attach assets to (e.g. v1.4.1). Leave empty for a test build (Windows only, uploaded as a workflow artifact).'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -15,6 +16,9 @@ permissions:
 jobs:
 
   # ── Windows ──────────────────────────────────────────────────────────────────
+  # Built as a folder (--onedir) and shipped as a zip. A --onefile exe unpacked
+  # ~650 MB into %TEMP% on EVERY launch, which antivirus then scanned, so the app
+  # looked dead for a minute or more (issue #6).
   build-windows:
     runs-on: windows-latest
 
@@ -30,14 +34,18 @@ jobs:
       - name: Install build dependencies
         run: pip install pyinstaller pyqt6 requests tqdm pillow cryptography yt-dlp
 
-      - name: Download FFmpeg binaries
+      # "shared" build: ffmpeg.exe and ffprobe.exe are small and share one set of
+      # DLLs, instead of two ~190 MB static exes. ffplay is not needed.
+      - name: Download FFmpeg binaries (shared build)
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile ffmpeg.zip
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip" -OutFile ffmpeg.zip
           Expand-Archive -Path ffmpeg.zip -DestinationPath ffmpeg_extracted -Force
           $binDir = (Get-ChildItem -Path ffmpeg_extracted -Recurse -Filter "ffmpeg.exe").DirectoryName
-          Copy-Item "$binDir\ffmpeg.exe" -Destination .
-          Copy-Item "$binDir\ffprobe.exe" -Destination .
+          New-Item -ItemType Directory -Force ffbin | Out-Null
+          Copy-Item "$binDir\ffmpeg.exe", "$binDir\ffprobe.exe" -Destination ffbin
+          Copy-Item "$binDir\*.dll" -Destination ffbin
+          Get-ChildItem ffbin | Format-Table Name, Length
 
       - name: Convert icon PNG to ICO
         run: |
@@ -47,28 +55,72 @@ jobs:
           img.save('blueskydownload.ico', sizes=[(16,16),(32,32),(48,48),(256,256)])
           "
 
-      - name: Build Windows executable
+      # No --collect-all PyQt6: PyInstaller's own PyQt6 hooks already bundle what
+      # QtCore/QtGui/QtWidgets need (incl. the qwindows platform plugin). collect-all
+      # added ~2,600 unused files (QML, Quick, Designer, Pdf, Multimedia, ...).
+      # yt_dlp keeps collect-all: it loads extractors dynamically.
+      - name: Build Windows app folder
         run: >-
           pyinstaller
-          --onefile
+          --onedir
           --windowed
+          --noconfirm
           --name BlueSkyDownloader
           --icon blueskydownload.ico
-          --collect-all PyQt6
           --collect-all yt_dlp
-          --add-binary "ffmpeg.exe;."
-          --add-binary "ffprobe.exe;."
+          --add-binary "ffbin;."
           gui.py
 
-      - name: Upload exe to GitHub release
+      - name: Smoke-check the bundle
+        run: |
+          $app = "dist\BlueSkyDownloader"
+          $int = "$app\_internal"
+          foreach ($f in "$app\BlueSkyDownloader.exe", "$int\ffmpeg.exe", "$int\ffprobe.exe",
+                         "$int\PyQt6\Qt6\plugins\platforms\qwindows.dll") {
+            if (-not (Test-Path $f)) { throw "missing from bundle: $f" }
+          }
+          foreach ($tool in "ffmpeg", "ffprobe") {
+            $out = & "$int\$tool.exe" -hide_banner -version
+            if ($LASTEXITCODE -ne 0) { throw "bundled $tool does not run (exit $LASTEXITCODE)" }
+            $out[0]
+          }
+
+      - name: Zip and checksum
+        run: |
+          Compress-Archive -Path dist\BlueSkyDownloader -DestinationPath BlueSkyDownloader-win64.zip
+          $h = (Get-FileHash BlueSkyDownloader-win64.zip -Algorithm SHA256).Hash.ToLower()
+          "$h  BlueSkyDownloader-win64.zip" | Out-File -Encoding ascii -NoNewline BlueSkyDownloader-win64.zip.sha256
+          $files = (Get-ChildItem dist\BlueSkyDownloader -Recurse -File)
+          $unpacked = ($files | Measure-Object Length -Sum).Sum
+          $zip = (Get-Item BlueSkyDownloader-win64.zip).Length
+          $summary = "zip: {0:N1} MiB | unpacked: {1:N1} MiB in {2} files | sha256: {3}" -f ($zip/1MB), ($unpacked/1MB), $files.Count, $h
+          $summary
+          "### Windows build`n$summary" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload test build as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlueSkyDownloader-win64
+          path: |
+            BlueSkyDownloader-win64.zip
+            BlueSkyDownloader-win64.zip.sha256
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload zip to GitHub release
+        if: github.event_name == 'release' || github.event.inputs.tag_name != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.release.tag_name || github.event.inputs.tag_name }}
           token: ${{ secrets.GITHUB_TOKEN }}
-          files: dist/BlueSkyDownloader.exe
+          files: |
+            BlueSkyDownloader-win64.zip
+            BlueSkyDownloader-win64.zip.sha256
 
   # ── Linux AppImage ────────────────────────────────────────────────────────────
   build-linux:
+    # Skipped on a test build (manual run without a tag).
+    if: github.event_name == 'release' || github.event.inputs.tag_name != ''
     runs-on: ubuntu-latest
 
     steps:

@@ -12,7 +12,7 @@ import requests
 from tqdm import tqdm
 from cryptography.fernet import Fernet, InvalidToken
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 GITHUB_REPO   = "Tamalero/blueskyDownload"
 _RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
@@ -47,7 +47,8 @@ def check_latest_release() -> tuple[str, str] | None:
         tag = data.get("tag_name", "")
         if not tag or _ver_tuple(tag) <= _ver_tuple(VERSION):
             return None
-        suffix = ".exe" if sys.platform == "win32" else "-x86_64.AppImage"
+        # Windows ships as a zip since v1.4.1 (was a single .exe up to v1.4.0).
+        suffix = "-win64.zip" if sys.platform == "win32" else "-x86_64.AppImage"
         url = f"https://github.com/{GITHUB_REPO}/releases/latest"
         for asset in data.get("assets", []):
             if asset["name"].endswith(suffix):
@@ -262,7 +263,8 @@ def _download_video(url, output_template):
         "no_warnings":          True,
     }
 
-    # When bundled by PyInstaller (--onefile), binaries are extracted to sys._MEIPASS
+    # When bundled by PyInstaller, ffmpeg/ffprobe sit in sys._MEIPASS
+    # (the _internal folder of the Windows --onedir build; the unpack dir of the AppImage's --onefile)
     if getattr(sys, "frozen", False):
         opts["ffmpeg_location"] = sys._MEIPASS
 
